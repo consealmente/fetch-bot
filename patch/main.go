@@ -1,0 +1,10 @@
+package main
+import("embed";"fmt";"io/fs";"os";"os/exec";"path/filepath";"time";"encoding/json")
+//go:embed app/*
+var files embed.FS
+func run()error{
+ base:=os.Getenv("LOCALAPPDATA");if base==""{return fmt.Errorf("LOCALAPPDATA is unavailable")};root:=filepath.Join(base,"VitalTournamentExplorer","electron-3.0.0");exe:=filepath.Join(root,"VitalTournamentExplorer.exe");res:=filepath.Join(root,"resources");app:=filepath.Join(res,"app");if _,e:=os.Stat(exe);e!=nil{return fmt.Errorf("Install v3 first: %w",e)};b,e:=os.ReadFile(filepath.Join(app,"package.json"));if e!=nil{return e};var p struct{Version string `json:"version"`};if e=json.Unmarshal(b,&p);e!=nil{return e};if p.Version!="3.0.0"&&p.Version!="3.1.0"&&p.Version!="3.2.0"{return fmt.Errorf("This patch does not overwrite newer or unknown versions: %s",p.Version)};if p.Version=="3.2.0"{return launch(exe)};
+ stage,e:=os.MkdirTemp(res,"app-stage-");if e!=nil{return e};defer os.RemoveAll(stage);if e=fs.WalkDir(files,"app",func(n string,d fs.DirEntry,e error)error{if e!=nil{return e};if d.IsDir(){return nil};b,e:=files.ReadFile(n);if e!=nil{return e};return os.WriteFile(filepath.Join(stage,filepath.Base(n)),b,0644)});e!=nil{return e};backup:=filepath.Join(res,"app-backup-before-3.2-"+time.Now().Format("20060102-150405.000"));if e=os.Rename(app,backup);e!=nil{return fmt.Errorf("Close Tournament Explorer completely before patching: %w",e)};if e=os.Rename(stage,app);e!=nil{if re:=os.Rename(backup,app);re!=nil{return fmt.Errorf("Install failed: %v; restore backup %s manually: %v",e,backup,re)};return e};fmt.Println("Updated to v3.2.0. Previous app saved at:",backup);return launch(exe)
+}
+func launch(exe string)error{cmd:=exec.Command(exe);cmd.Dir=filepath.Dir(exe);if e:=cmd.Start();e!=nil{return e};return cmd.Process.Release()}
+func main(){fmt.Println("Vital Tournament Explorer v3.2.0 — GitHub updater patch\nClose every Tournament Explorer window, then press Enter.");fmt.Scanln();if e:=run();e!=nil{fmt.Println("Patch failed:",e);fmt.Println("Press Enter to exit.");fmt.Scanln();os.Exit(1)}}

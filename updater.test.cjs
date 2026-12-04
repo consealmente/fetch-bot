@@ -1,0 +1,9 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs/promises');const os=require('node:os');const path=require('node:path');const {FILES,hash,newer,validate,check,install,FEED}=require('./updater.cjs');
+const bundle=(v='3.3.0')=>({schema:1,version:v,files:Object.fromEntries(FILES.map(n=>{const text=n==='package.json'?JSON.stringify({name:'vital-tournament-explorer',main:'main.cjs',version:v}):'test '+n;return [n,{text,sha256:hash(text)}]}))});
+test('numeric comparison and downgrade prevention',()=>{assert(newer('3.10.0','3.2.0'));assert(!newer('3.1.0','3.2.0'));assert.equal(validate({schema:1,version:'3.2.0'},'3.2.0'),null)});
+test('validates complete payload',()=>assert.equal(validate(bundle(),'3.2.0')['main.cjs'],'test main.cjs'));
+test('rejects modified content',()=>{let b=bundle();b.files['main.cjs'].text='tampered';assert.throws(()=>validate(b,'3.2.0'),/checksum/)});
+test('rejects extra path',()=>{let b=bundle();b.files['../bad']=b.files['main.cjs'];assert.throws(()=>validate(b,'3.2.0'),/Incomplete/)});
+test('checks exact repo and recognizes new release',async()=>{const x=await check('3.2.0',async url=>{assert.equal(url,FEED);return {ok:true,text:async()=>JSON.stringify(bundle())}});assert(x.available)});
+test('network errors are not up to date',async()=>assert.rejects(check('3.2.0',async()=>({ok:false,status:403})),/HTTP 403/));
+test('transactional file update leaves prior app backup',async()=>{const t=await fs.mkdtemp(path.join(os.tmpdir(),'vital-'));try{const d=path.join(t,'resources','app');await fs.mkdir(d,{recursive:true});await fs.writeFile(path.join(d,'main.cjs'),'old');const backup=await install(d,validate(bundle(),'3.2.0'));assert.equal(await fs.readFile(path.join(backup,'main.cjs'),'utf8'),'old');assert.equal(await fs.readFile(path.join(d,'main.cjs'),'utf8'),'test main.cjs')}finally{await fs.rm(t,{recursive:true,force:true})}});

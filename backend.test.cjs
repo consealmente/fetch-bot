@@ -1,0 +1,11 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');const {catalog,normalize,createBackend}=require('./backend.cjs');const A='a'.repeat(32),B='b'.repeat(32);
+test('catalog',()=>assert.equal(catalog({events:[{eventId:'epicgames_test',name:'Test',eventWindows:[{eventWindowId:'S43_Test_NAC'}]}]})[0].eventId,'epicgames_test'));
+test('teams',()=>{let rows=normalize({entries:[{rank:1,pointsEarned:20,teamAccountIds:[A,B]}]},'e','w');assert.deepEqual(rows.map(x=>x.epicId),[A,B]);assert.equal(rows[0].points,20)});
+test('names',()=>assert.equal(normalize({data:{teams:[{players:[{accountId:A,displayName:'Player'},'Other']}]}},'e','w')[1].epicId,''));
+test('bulk',async()=>{const handle=createBackend(async(path,params)=>{assert.equal(path,'/accounts/lookup-by-account-id-bulk');assert.deepEqual(params.accountIds,[A]);return {accounts:[{accountId:A,accountDetails:{epic:{displayName:'Player'}}}]}});const x=await handle('/enrich',{rows:normalize([{teamAccountIds:[A]}],'e','w')});assert.equal(x.rows[0].username,'Player')});
+test('ambiguous name',async()=>{const handle=createBackend(async()=>({accounts:[A,B].map(accountId=>({accountId,accountDetails:{epic:{displayName:'Test'}}}))}));const x=await handle('/enrich',{rows:normalize([{players:['Test']}],'e','w')});assert.equal(x.rows[0].epicId,'')});
+test('unknown schema',()=>assert.throws(()=>normalize({unexpected:[]},'e','w')));
+test('reject unknown IPC route',async()=>assert.rejects(createBackend()('/bad',{})));
+
+test('leaderboard sends required Osirion event ID, not legacy eventId',async()=>{const handle=createBackend(async(path,params)=>{assert.equal(path,'/tournaments/leaderboard');assert.deepEqual(params,{leaderboardEventId:'epicgames_test',eventWindowId:'S43_Test_NAC',page:0});return {entries:[{teamAccountIds:[A]}]}});const result=await handle('/page',{event:'epicgames_test',window:'S43_Test_NAC',params:{eventId:'epicgames_test',eventWindowId:'S43_Test_NAC',page:0}});assert.equal(result.rows[0].epicId,A)});
+test('explicit leaderboard ID is preserved',async()=>{const handle=createBackend(async(path,params)=>{assert.equal(params.leaderboardEventId,'custom');return {entries:[]}});await handle('/page',{event:'e',window:'w',params:{leaderboardEventId:'custom'}})});
