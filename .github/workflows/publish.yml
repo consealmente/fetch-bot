@@ -1,0 +1,42 @@
+name: Publish stable app update
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Release notes
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: vital-stable-update
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+      - name: Generate and validate update
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: node publish.cjs "$NOTES"
+      - name: Commit stable feed
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add updates/latest.json
+          VERSION=$(node -p 'require("./package.json").version')
+          git commit -m "Publish Vital $VERSION"
+          git push origin HEAD:main
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          VERSION=$(node -p 'require("./package.json").version')
+          gh release create "v$VERSION" updates/latest.json --target "$(git rev-parse HEAD)" --title "Vital Tournament Explorer v$VERSION" --notes "$NOTES"
