@@ -1,0 +1,12 @@
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const {createHash}=require('node:crypto');
+const FEED='https://raw.githubusercontent.com/consealmente/fetch-bot/main/updates/latest.json';
+const FILES=['main.cjs','preload.cjs','backend.cjs','renderer.js','index.html','package.json','updater.cjs'];
+const hash=b=>createHash('sha256').update(b).digest('hex');
+function version(s){if(typeof s!=='string'||!/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(s))throw Error('Invalid update version');return s.split('.').map(Number)}
+function newer(a,b){a=version(a);b=version(b);for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i];return false}
+function validate(m,current){if(!m||m.schema!==1)throw Error('Unsupported update manifest');version(m.version);if(!newer(m.version,current))return null;if(!m.files||Object.keys(m.files).length!==FILES.length||FILES.some(n=>!Object.hasOwn(m.files,n)))throw Error('Incomplete update bundle');const out={};for(const n of FILES){const f=m.files[n];if(typeof f?.text!=='string'||f.text.length>500000||hash(Buffer.from(f.text,'utf8'))!==f.sha256)throw Error('Update checksum failed: '+n);out[n]=f.text}const p=JSON.parse(out['package.json']);if(p.version!==m.version||p.main!=='main.cjs'||p.name!=='vital-tournament-explorer')throw Error('Package metadata mismatch');return out}
+async function check(current,get=fetch){const r=await get(FEED,{cache:'no-store',headers:{Accept:'application/json','Cache-Control':'no-cache'},redirect:'error',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GitHub update check failed (HTTP '+r.status+')');const t=await r.text();if(t.length>2000000)throw Error('Update manifest too large');const m=JSON.parse(t);const files=validate(m,current);return {current,latest:m.version,available:!!files,notes:String(m.notes||'').slice(0,3000),files}}
+async function install(dir,files){if(path.basename(dir)!=='app'||path.basename(path.dirname(dir))!=='resources')throw Error('Updates require the installed desktop app');const parent=path.dirname(dir);const stage=await fs.mkdtemp(path.join(parent,'app-stage-'));const backup=path.join(parent,'app-backup-'+Date.now());let moved=false;try{for(const name of FILES)await fs.writeFile(path.join(stage,name),files[name],{encoding:'utf8',flag:'wx'});await fs.rename(dir,backup);moved=true;try{await fs.rename(stage,dir)}catch(e){await fs.rename(backup,dir);moved=false;throw e}return backup}finally{await fs.rm(stage,{recursive:true,force:true}).catch(()=>{});}}
+module.exports={FEED,FILES,hash,newer,validate,check,install};
